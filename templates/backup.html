@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}备份与恢复 - 任务调度看板{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header">
+        <h2>💾 数据备份与恢复</h2>
+    </div>
+    <div class="row">
+        <div style="border-right:1px solid #e2e8f0; padding-right: 24px;">
+            <h3 style="font-size:15px; margin-bottom:12px; color:#2d3748;">导出备份</h3>
+            <p style="font-size:12px; color:#718096; margin-bottom:16px;">
+                将所有任务配置和环境变量导出为 JSON 文件。
+                <br>包含：任务定义、调度配置、重试策略、依赖关系、环境变量。
+                <br><span style="color:#e53e3e;">⚠️ 注意：环境变量值会以明文导出，请妥善保管。</span>
+            </p>
+            <form method="POST" action="/backup/export" style="margin-bottom:12px;">
+                <div style="margin-bottom:12px;">
+                    <label class="checkbox-inline">
+                        <input type="checkbox" name="include_tasks" checked>
+                        <span style="margin:0;">包含任务配置</span>
+                    </label>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label class="checkbox-inline">
+                        <input type="checkbox" name="include_env" checked>
+                        <span style="margin:0;">包含环境变量</span>
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-primary">📥 导出 JSON 文件</button>
+            </form>
+            <details style="margin-top:16px;">
+                <summary style="cursor:pointer; font-size:13px; color:#667eea;">预览当前 JSON 数据</summary>
+                <div class="code-block" style="margin-top:10px; font-size:11px;">{{ preview_json }}</div>
+            </details>
+        </div>
+        <div style="padding-left: 24px;">
+            <h3 style="font-size:15px; margin-bottom:12px; color:#2d3748;">从备份恢复</h3>
+            <p style="font-size:12px; color:#718096; margin-bottom:16px;">
+                上传之前导出的 JSON 文件来恢复任务配置。
+            </p>
+            <form method="POST" action="/backup/import" enctype="multipart/form-data" onsubmit="return confirmImport()">
+                <div class="form-group">
+                    <label>选择 JSON 文件</label>
+                    <input type="file" name="file" accept=".json" class="form-control" required>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label class="checkbox-inline">
+                        <input type="checkbox" name="clear_existing">
+                        <span style="margin:0; color:#e53e3e;">⚠️ 导入前清除所有现有任务和环境变量</span>
+                    </label>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label class="checkbox-inline">
+                        <input type="checkbox" name="skip_errors">
+                        <span style="margin:0;">跳过导入错误（继续导入其他项）</span>
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-warning">📤 导入并恢复</button>
+            </form>
+
+            <div style="margin-top:24px; padding:16px; background:#fffaf0; border-radius:8px; border:1px solid #feebc8;">
+                <h4 style="font-size:13px; color:#92400e; margin-bottom:8px;">⚠️ 导入说明</h4>
+                <ul style="font-size:12px; color:#744210; line-height:1.8; padding-left:18px;">
+                    <li>同名任务和环境变量将被<b>覆盖</b></li>
+                    <li>不存在的任务依赖会在导入后自动清理</li>
+                    <li>导入完成后会自动重新加载调度器</li>
+                    <li>建议在导入前先导出一份当前备份</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function confirmImport() {
+    const file = document.querySelector('input[name="file"]').files[0];
+    if (!file) { alert('请选择要导入的文件'); return false; }
+    const clear = document.querySelector('input[name="clear_existing"]').checked;
+    if (clear) {
+        return confirm('⚠️ 确定要清除所有现有数据并导入吗？此操作不可撤销！');
+    }
+    return confirm('确定要导入备份文件吗？同名数据将被覆盖。');
+}
+</script>
+{% endblock %}

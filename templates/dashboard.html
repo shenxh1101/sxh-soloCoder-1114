@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}概览 - 任务调度看板{% endblock %}
+{% block content %}
+
+<div class="stats-grid">
+    <div class="stat-card primary">
+        <div class="value">{{ status.total_tasks }}</div>
+        <div class="label">任务总数</div>
+    </div>
+    <div class="stat-card success">
+        <div class="value">{{ status.active_jobs }}</div>
+        <div class="label">活跃任务</div>
+    </div>
+    <div class="stat-card warning">
+        <div class="value">{{ status.paused_jobs }}</div>
+        <div class="label">暂停任务</div>
+    </div>
+    <div class="stat-card danger">
+        <div class="value">{{ status.failed_recent }}</div>
+        <div class="label">近期失败</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2>调度器状态</h2>
+        <div>
+            <span class="badge badge-{{ 'success' if scheduler_status.scheduler_running else 'danger' }}">
+                {{ '运行中' if scheduler_status.scheduler_running else '已停止' }}
+            </span>
+        </div>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>任务名称</th>
+                <th>触发方式</th>
+                <th>下次执行时间 (UTC)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for job in scheduler_status.job_details %}
+            <tr>
+                <td>{{ job.name or job.id }}</td>
+                <td>{{ job.trigger }}</td>
+                <td>{{ job.next_run_time or '(未计划)' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="empty-state">暂无活跃任务</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2>最近执行记录</h2>
+        <a href="/executions" class="btn btn-secondary btn-sm">查看全部 →</a>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>任务</th>
+                <th>状态</th>
+                <th>开始时间 (UTC)</th>
+                <th>持续时间</th>
+                <th>触发方式</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for e in recent_executions %}
+            <tr>
+                <td>{{ e.task.name }}</td>
+                <td>
+                    <span class="badge badge-{{ 'success' if e.status == 'success' elif e.status == 'running' else 'danger' }}">
+                        <span class="status-dot status-{{ e.status }}"></span>
+                        {{ '成功' if e.status == 'success' else '运行中' if e.status == 'running' else '失败' }}
+                    </span>
+                </td>
+                <td>{{ e.start_time.strftime('%Y-%m-%d %H:%M:%S') if e.start_time }}</td>
+                <td>
+                    {% if e.end_time and e.start_time %}
+                        {{ "%.2f"|format((e.end_time - e.start_time) }}s
+                    {% else %}-{% endif %}
+                </td>
+                <td>{{ e.triggered_by }}</td>
+                <td><button class="btn btn-secondary btn-sm" onclick="viewExecution({{ e.id }})">查看日志</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="empty-state">暂无执行记录</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endblock %}

@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}任务管理 - 任务调度看板{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header">
+        <h2>任务列表</h2>
+        <button class="btn btn-primary" onclick="openModal('taskModal')">+ 新建任务</button>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>名称</th>
+                <th>类型</th>
+                <th>触发方式</th>
+                <th>状态</th>
+                <th>重试策略</th>
+                <th>上次执行</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for task in tasks %}
+            <tr>
+                <td>
+                    <div style="font-weight:600;">{{ task.name }}</div>
+                    {% if task.description %}
+                    <div style="font-size:11px; color:#718096; margin-top:2px;">{{ task.description[:80] }}</div>
+                    {% endif %}
+                    {% if task.dependencies.count() > 0 %}
+                    <div style="font-size:11px; color:#667eea; margin-top:2px;">
+                        依赖: {% for d in task.dependencies %}{{ d.depends_on_task.name }}{% if not loop.last %}, {% endif %}{% endfor %}
+                    </div>
+                    {% endif %}
+                </td>
+                <td>
+                    <span class="badge badge-info">{{ 'Python代码' if task.task_type == 'expression' else '命令行' }}
+                </td>
+                <td>
+                    {% if task.trigger_type == 'cron' %}
+                        <code style="font-size:11px; background:#f0f4f8; padding:2px 6px; border-radius:4px;">{{ task.cron_expression }}</code>
+                    {% else %}
+                        每 {{ task.interval_seconds }}秒
+                    {% endif %}
+                </td>
+                <td>
+                    {% if not task.is_active %}
+                        {% if task.is_paused %}
+                            <span class="badge badge-warning"><span class="status-dot status-paused"></span>已暂停</span>
+                        {% else %}
+                            <span class="badge badge-success"><span class="status-dot status-success"></span>运行中</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="badge badge-secondary">已停用</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if task.retry_count > 0 %}
+                        <span style="font-size:12px;">{{ task.retry_count }}次 / {{ task.retry_delay_seconds }}s</span>
+                    {% else %}
+                        <span style="color:#a0aec0; font-size:12px;">无</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% set last = task.executions.order_by('start_time desc').first() %}
+                    {% if last %}
+                        <span style="font-size:12px;">
+                        {{ last.start_time.strftime('%m-%d %H:%M') }}
+                        <span class="badge badge-{{ 'success' if last.status == 'success' else 'danger' }}" style="margin-left:4px;">
+                            {{ '✓' if last.status == 'success' else '✗' }}
+                        </span>
+                        </span>
+                    {% else %}
+                        <span style="color:#a0aec0; font-size:12px;">从未执行</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="actions">
+                        <button class="btn btn-success btn-sm" onclick="runTask({{ task.id }}, '{{ task.name }}')">▶ 执行</button>
+                        {% if task.is_paused %}
+                            <button class="btn btn-warning btn-sm" onclick="togglePause({{ task.id }}, true)">▶ 恢复</button>
+                        {% else %}
+                            <button class="btn btn-warning btn-sm" onclick="togglePause({{ task.id }}, false)">⏸ 暂停</button>
+                        {% endif %}
+                        <button class="btn btn-secondary btn-sm" onclick="editTask({{ task.id }})">✎ 编辑</button>
+                        <a href="/executions?task_id={{ task.id }}" class="btn btn-secondary btn-sm">📜 历史</a>
+                        <button class="btn btn-danger btn-sm" onclick="deleteTask({{ task.id }}, '{{ task.name }}')">🗑 删除</button>
+                    </div>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="empty-state">暂无任务，点击右上角"新建任务"开始创建</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="modal-overlay" id="taskModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="taskModalTitle">新建任务</h3>
+            <button class="close-btn" onclick="closeModal('taskModal')">&times;</button>
+        </div>
+        <form id="taskForm" onsubmit="submitTaskForm(event)">
+            <div class="modal-body">
+                <input type="hidden" id="taskId" value="">
+                <div class="form-group">
+                    <label>任务名称 *</label>
+                    <input type="text" class="form-control" id="taskName" required placeholder="例如：每日数据备份">
+                </div>
+                <div class="form-group">
+                    <label>描述</label>
+                    <input type="text" class="form-control" id="taskDesc" placeholder="任务说明（可选）">
+                </div>
+                <div class="form-group row">
+                    <div>
+                        <label>执行类型</label>
+                        <select class="form-control" id="taskType" onchange="toggleCodeType()">
+                            <option value="expression">Python 代码</option>
+                            <option value="command">命令行</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>触发类型</label>
+                        <select class="form-control" id="triggerType" onchange="toggleTriggerType()">
+                            <option value="cron">Cron 表达式</option>
+                            <option value="interval">固定间隔</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label id="codeLabel">Python 代码/表达式 *</label>
+                    <textarea class="form-control" id="taskCode" rows="5" required placeholder="例如：print('Hello World')&#10;或：import os; print(os.environ.get('MY_VAR'))"></textarea>
+                </div>
+                <div class="form-group" id="cronGroup">
+                    <label>Cron 表达式（分 时 日 月 周）</label>
+                    <input type="text" class="form-control" id="cronExpr" placeholder="例如：0 2 * * * (每天凌晨2点)">
+                    <small style="color:#718096; font-size:11px;">格式: 分 时 日 月 周 [秒]，支持6位（含秒）或5位</small>
+                </div>
+                <div class="form-group" id="intervalGroup" style="display:none;">
+                    <label>间隔秒数</label>
+                    <input type="number" class="form-control" id="intervalSec" min="1" placeholder="例如：3600 = 每小时">
+                </div>
+                <div class="row">
+                    <div class="form-group">
+                        <label>重试次数</label>
+                        <input type="number" class="form-control" id="retryCount" min="0" value="0">
+                    </div>
+                    <div class="form-group">
+                        <label>重试延迟（秒）</label>
+                        <input type="number" class="form-control" id="retryDelay" min="0" value="60">
+                    </div>
+                </div>
+                <div class="form-group row-3">
+                    <div class="checkbox-inline">
+                        <input type="checkbox" id="isActive" checked>
+                        <label style="margin:0;">启用任务</label>
+                    </div>
+                    <div class="checkbox-inline">
+                        <input type="checkbox" id="notifySuccess">
+                        <label style="margin:0;">成功时通知</label>
+                    </div>
+                    <div class="checkbox-inline">
+                        <input type="checkbox" id="notifyFailure" checked>
+                        <label style="margin:0;">失败时通知</label>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>通知邮箱（多个用逗号分隔）</label>
+                    <input type="text" class="form-control" id="notifyEmails" placeholder="admin@example.com,ops@example.com">
+                </div>
+                <div class="form-group">
+                    <label>依赖任务（依赖的任务成功完成后才执行）</label>
+                    <select class="form-control" id="depsSelect" multiple size="4">
+                        {% for t in all_tasks_list %}
+                        <option value="{{ t.id }}">{{ t.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <small style="color:#718096; font-size:11px;">按住 Ctrl 可多选依赖</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('taskModal')">取消</button>
+                <button type="submit" class="btn btn-primary">保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function toggleCodeType() {
+    const type = document.getElementById('taskType').value;
+    const label = document.getElementById('codeLabel');
+    const textarea = document.getElementById('taskCode');
+    if (type === 'expression') {
+        label.textContent = 'Python 代码/表达式 *';
+        textarea.placeholder = "例如：print('Hello World')\n或：import os; print(os.environ.get('MY_VAR'))";
+    } else {
+        label.textContent = '命令行 *';
+        textarea.placeholder = "例如：python script.py\n或：curl https://example.com/api";
+    }
+}
+
+function toggleTriggerType() {
+    const type = document.getElementById('triggerType').value;
+    document.getElementById('cronGroup').style.display = type === 'cron' ? 'block' : 'none';
+    document.getElementById('intervalGroup').style.display = type === 'interval' ? 'block' : 'none';
+}
+
+function editTask(id) {
+    fetch(`/api/tasks/${id}`)
+        .then(r => r.json())
+        .then(d => {
+            if (d.success) {
+                const t = d.data;
+                document.getElementById('taskModalTitle').textContent = '编辑任务';
+                document.getElementById('taskId').value = t.id;
+                document.getElementById('taskName').value = t.name;
+                document.getElementById('taskDesc').value = t.description || '';
+                document.getElementById('taskType').value = t.task_type;
+                document.getElementById('triggerType').value = t.trigger_type;
+                document.getElementById('taskCode').value = t.code;
+                document.getElementById('cronExpr').value = t.cron_expression || '';
+                document.getElementById('intervalSec').value = t.interval_seconds || '';
+                document.getElementById('retryCount').value = t.retry_count || 0;
+                document.getElementById('retryDelay').value = t.retry_delay_seconds || 60;
+                document.getElementById('isActive').checked = t.is_active;
+                document.getElementById('notifySuccess').checked = t.notify_on_success;
+                document.getElementById('notifyFailure').checked = t.notify_on_failure;
+                document.getElementById('notifyEmails').value = t.notification_emails || '';
+                const deps = t.dependencies || [];
+                const sel = document.getElementById('depsSelect');
+                for (let opt of sel.options) {
+                    opt.selected = deps.includes(parseInt(opt.value));
+                }
+                toggleCodeType();
+                toggleTriggerType();
+                openModal('taskModal');
+            }
+        });
+}
+
+function submitTaskForm(e) {
+    e.preventDefault();
+    const id = document.getElementById('taskId').value;
+    const deps = Array.from(document.getElementById('depsSelect').selectedOptions).map(o => parseInt(o.value));
+    const data = {
+        name: document.getElementById('taskName').value,
+        description: document.getElementById('taskDesc').value,
+        task_type: document.getElementById('taskType').value,
+        trigger_type: document.getElementById('triggerType').value,
+        code: document.getElementById('taskCode').value,
+        cron_expression: document.getElementById('cronExpr').value,
+        interval_seconds: parseInt(document.getElementById('intervalSec').value) || 0,
+        retry_count: parseInt(document.getElementById('retryCount').value) || 0,
+        retry_delay_seconds: parseInt(document.getElementById('retryDelay').value) || 0,
+        is_active: document.getElementById('isActive').checked,
+        notify_on_success: document.getElementById('notifySuccess').checked,
+        notify_on_failure: document.getElementById('notifyFailure').checked,
+        notification_emails: document.getElementById('notifyEmails').value,
+        dependencies: deps,
+    };
+    const url = id ? `/api/tasks/${id}` : '/api/tasks';
+    const method = id ? 'PUT' : 'POST';
+    fetch(url, {
+        method: method,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data),
+    })
+    .then(r => r.json())
+    .then(d => {
+        showFlash(d.message || '操作完成', d.success ? 'success' : 'error');
+        if (d.success) {
+            closeModal('taskModal');
+            setTimeout(() => location.reload(), 600);
+        }
+    });
+}
+</script>
+{% endblock %}

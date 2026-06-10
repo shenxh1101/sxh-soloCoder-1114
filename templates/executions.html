@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}执行历史 - 任务调度看板{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header">
+        <h2>执行历史记录</h2>
+        <div style="display:flex; gap:12px; align-items:center;">
+            {% if selected_task_id %}
+            <span class="badge badge-info">筛选: {{ selected_task_name }}</span>
+            <a href="/executions" class="btn btn-secondary btn-sm">清除筛选</a>
+            {% endif %}
+            <select class="form-control" style="width:auto;" id="statusFilter" onchange="filterByStatus()">
+                <option value="">全部状态</option>
+                <option value="success" {% if status_filter == 'success' %}selected{% endif %}>成功</option>
+                <option value="failed" {% if status_filter == 'failed' %}selected{% endif %}>失败</option>
+                <option value="running" {% if status_filter == 'running' %}selected{% endif %}>运行中</option>
+            </select>
+        </div>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>任务名称</th>
+                <th>状态</th>
+                <th>开始时间 (UTC)</th>
+                <th>结束时间 (UTC)</th>
+                <th>持续时间</th>
+                <th>重试</th>
+                <th>触发方式</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for e in executions %}
+            <tr>
+                <td>#{{ e.id }}</td>
+                <td><a href="/executions?task_id={{ e.task_id }}" style="color:#667eea; text-decoration:none;">{{ e.task.name }}</a></td>
+                <td>
+                    <span class="badge badge-{{ 'success' if e.status == 'success' elif e.status == 'running' else 'danger' }}">
+                        <span class="status-dot status-{{ e.status }}"></span>
+                        {{ '成功' if e.status == 'success' else '运行中' if e.status == 'running' else '失败' }}
+                    </span>
+                </td>
+                <td>{{ e.start_time.strftime('%Y-%m-%d %H:%M:%S') if e.start_time }}</td>
+                <td>{{ e.end_time.strftime('%Y-%m-%d %H:%M:%S') if e.end_time else '-' }}</td>
+                <td>
+                    {% if e.end_time and e.start_time %}
+                        {{ "%.2f"|format((e.end_time - e.start_time).total_seconds()) }}s
+                    {% else %}-{% endif %}
+                </td>
+                <td>
+                    {% if e.retry_attempt > 0 %}
+                        <span class="badge badge-warning">{{ e.retry_attempt }}</span>
+                    {% else %}-{% endif %}
+                </td>
+                <td><code style="font-size:11px;">{{ e.triggered_by }}</code></td>
+                <td><button class="btn btn-secondary btn-sm" onclick="viewExecution({{ e.id }})">查看日志</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9" class="empty-state">暂无执行记录</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% if pagination and pagination.pages > 1 %}
+    <div style="display:flex; justify-content:center; gap:6px; margin-top:20px;">
+        {% if pagination.has_prev %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('web.executions', page=pagination.prev_num, task_id=selected_task_id, status=status_filter) }}">← 上一页</a>
+        {% endif %}
+        <span style="align-self:center; font-size:13px; color:#718096;">
+            第 {{ pagination.page }} / {{ pagination.pages }} 页（共 {{ pagination.total }} 条）
+        </span>
+        {% if pagination.has_next %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('web.executions', page=pagination.next_num, task_id=selected_task_id, status=status_filter) }}">下一页 →</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<script>
+function filterByStatus() {
+    const status = document.getElementById('statusFilter').value;
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    const taskId = new URLSearchParams(location.search).get('task_id');
+    if (taskId) params.set('task_id', taskId);
+    location.href = '/executions' + (params.toString() ? '?' + params.toString() : '');
+}
+</script>
+{% endblock %}
